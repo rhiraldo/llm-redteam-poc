@@ -1,0 +1,49 @@
+#!/bin/bash
+# First-boot bootstrap for the single-node k3s POC cluster.
+set -euxo pipefail
+exec > >(tee -a /var/log/poc-bootstrap.log) 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y curl jq git unzip ca-certificates
+
+# AWS CLI v2 (used to read secrets on the node)
+curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install
+
+# 8 GB swap gives the JVMs (Jenkins, Spinnaker) some headroom on a 16 GB node.
+if [ ! -f /swapfile ]; then
+  fallocate -l 8G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# Values the rest of the repo's scripts read.
+mkdir -p /etc/llm-redteam-poc
+cat > /etc/llm-redteam-poc/env <<ENV
+POC_NAME=${name}
+AWS_REGION=${region}
+PUBLIC_IP=${public_ip}
+BASE_DOMAIN=${base_domain}
+ENV
+
+# In-cluster registry: pods pull through this mirror using the same name Jenkins pushes to.
+mkdir -p /etc/rancher/k3s
+cat > /etc/rancher/k3s/registries.yaml <<REG
+mirrors:
+  "registry.registry.svc.cluster.local:5000":
+    endpoint:
+      - "http://127.0.0.1:30500"
+REG
+
+curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --tls-san ${public_ip} --write-kubeconfig-mode 600" sh -
+
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+# Wait for the node and publish the base domain for in-cluster consumers.
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+until kubectl get nodes 2>/dev/null | grep -q ' Ready'; do sleep 5; done
+kubectl create configmap poc-env -n kube-system \
+  --from-literal=baseDomain=${base_domain} --from-literal=publicIp=${public_ip} \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+touch /etc/llm-redteam-poc/bootstrap-done

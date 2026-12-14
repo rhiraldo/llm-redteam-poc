@@ -1,0 +1,20 @@
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak
+# Local kubeconfig / secrets
+.kube/
+*.kubeconfig
+.env
+# Python / Node
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+# promptfoo output
+redteam/output/
+redteam/.promptfoo/
