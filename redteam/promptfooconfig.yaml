@@ -26,11 +26,11 @@ targets:
 
 defaultTest:
   options:
-    provider: anthropic:messages:claude-opus-5-5   # grader
+    provider: anthropic:messages:claude-sonnet-5-5   # grader
 
 redteam:
   purpose: file://purpose.txt
-  provider: anthropic:messages:claude-opus-5-5     # attack generation
+  provider: anthropic:messages:claude-sonnet-5-5     # attack generation
   numTests: 2
   maxConcurrency: 4
   plugins:

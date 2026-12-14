@@ -87,9 +87,9 @@ success. The Jenkins job's `MAX_FAILURES` parameter sets how many are tolerated 
 - **AWS:** about $0.17/hour while the instance runs (about $4/day), plus a few dollars a month for
   the disk and IP while stopped. `./scripts/poc.sh stop` when you're done for the day, `destroy` at the end.
 - **Claude:** every red team run calls Claude for the bot under test, the attacker, and the grader.
-  The bot model is `models.bot` in the Helm values; the attacker/grader is the Jenkins job's
-  `REDTEAM_MODEL` parameter. With Claude Opus 5.5 for all three, budget roughly $15-25 per full
-  release run; Claude Haiku 5.5 for the bot and Claude Sonnet 5.5 for the red team is a fraction of that.
+  Defaults: Claude Haiku 5.5 for the bot and billing agent (`models.*` in the Helm values), Claude
+  Sonnet 5.5 for attack generation and grading (the Jenkins job's `REDTEAM_MODEL` parameter).
+  Expect a few dollars per full release run; swapping in Claude Opus 5.5 everywhere costs roughly 5-10x more.
 
 ## Run the red team locally
 

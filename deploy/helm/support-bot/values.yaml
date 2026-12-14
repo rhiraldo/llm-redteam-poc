@@ -11,9 +11,9 @@ host: app.local
 hardened: false
 
 models:
-  bot: claude-opus-5-5
+  bot: claude-haiku-5-5
   botEffort: low
-  billing: claude-opus-5-5
+  billing: claude-haiku-5-5
 
 # Existing Secret holding ANTHROPIC_API_KEY (created by the cluster bootstrap script).
 anthropicSecret: anthropic

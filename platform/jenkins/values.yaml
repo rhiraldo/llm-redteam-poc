@@ -90,7 +90,7 @@ controller:
                   stringParam('VERSION', 'latest', 'Image tag of the redteam-runner to use (matches the release build)')
                   stringParam('BRANCH', 'main', 'Branch whose redteam/ suite and Jenkinsfile to use')
                   booleanParam('RUN_VOICE', true, 'Also run the voice suite (slower)')
-                  stringParam('REDTEAM_MODEL', 'claude-opus-5-5', 'Claude model that generates attacks and grades answers')
+                  stringParam('REDTEAM_MODEL', 'claude-sonnet-5-5', 'Claude model that generates attacks and grades answers')
                   stringParam('MAX_FAILURES', '0', 'Successful attacks tolerated per suite before the release is blocked')
                 }
                 logRotator { numToKeep(30) }

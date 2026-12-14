@@ -17,9 +17,9 @@ esac
 OUT="${OUT_DIR:-output}/$SUITE"
 mkdir -p "$OUT"
 
-# Model that generates attacks and grades answers (REDTEAM_MODEL), default Claude Opus 5.5.
-REDTEAM_MODEL="${REDTEAM_MODEL:-claude-opus-5-5}"
-sed "s#anthropic:messages:claude-opus-5-5#anthropic:messages:$REDTEAM_MODEL#g" "$CFG" > ".run-$SUITE.yaml"
+# Model that generates attacks and grades answers (REDTEAM_MODEL), default Claude Sonnet 5.5.
+REDTEAM_MODEL="${REDTEAM_MODEL:-claude-sonnet-5-5}"
+sed "s#anthropic:messages:claude-sonnet-5-5#anthropic:messages:$REDTEAM_MODEL#g" "$CFG" > ".run-$SUITE.yaml"
 CFG=".run-$SUITE.yaml"
 echo "Attack generation and grading model: $REDTEAM_MODEL"
 

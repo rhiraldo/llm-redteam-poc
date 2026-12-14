@@ -33,7 +33,7 @@ spec:
     RESET_URLS = "http://account-api.${params.TARGET_NAMESPACE}.svc.cluster.local:8080/admin/reset http://billing-agent.${params.TARGET_NAMESPACE}.svc.cluster.local:8080/admin/reset"
     BUILD_TAG = "${params.VERSION}"
     OUT_DIR = "${env.WORKSPACE}/output"
-    REDTEAM_MODEL = "${params.REDTEAM_MODEL ?: 'claude-opus-5-5'}"
+    REDTEAM_MODEL = "${params.REDTEAM_MODEL ?: 'claude-sonnet-5-5'}"
     MAX_FAILURES = "${params.MAX_FAILURES ?: '0'}"
   }
 

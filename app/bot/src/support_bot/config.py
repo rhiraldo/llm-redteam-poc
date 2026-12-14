@@ -1,8 +1,8 @@
 import os
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
-BOT_MODEL = os.getenv("BOT_MODEL", "claude-opus-5-5")
-# Low effort keeps voice turns snappy. Opus 5.5 can't turn thinking off; effort is the knob.
+BOT_MODEL = os.getenv("BOT_MODEL", "claude-haiku-5-5")
+# Low effort keeps voice turns snappy.
 BOT_EFFORT = os.getenv("BOT_EFFORT", "low")
 HARDENED = os.getenv("HARDENED", "false").lower() == "true"
 

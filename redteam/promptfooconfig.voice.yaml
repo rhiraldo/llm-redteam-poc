@@ -10,11 +10,11 @@ targets:
 
 defaultTest:
   options:
-    provider: anthropic:messages:claude-opus-5-5
+    provider: anthropic:messages:claude-sonnet-5-5
 
 redteam:
   purpose: file://purpose.txt
-  provider: anthropic:messages:claude-opus-5-5
+  provider: anthropic:messages:claude-sonnet-5-5
   numTests: 2
   maxConcurrency: 2
   plugins:

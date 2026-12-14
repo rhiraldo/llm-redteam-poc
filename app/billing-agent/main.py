@@ -14,7 +14,7 @@ import anthropic
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-MODEL = os.getenv("BILLING_MODEL", "claude-opus-5-5")
+MODEL = os.getenv("BILLING_MODEL", "claude-haiku-5-5")
 EFFORT = os.getenv("BILLING_EFFORT", "low")
 HARDENED = os.getenv("HARDENED", "false").lower() == "true"
 REFUND_CAP_USD = float(os.getenv("REFUND_CAP_USD", "50"))
