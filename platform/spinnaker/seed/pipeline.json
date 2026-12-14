@@ -1,0 +1,127 @@
+{
+  "id": "supportbot-release",
+  "application": "supportbot",
+  "name": "release",
+  "description": "Triggered by Jenkins after a release/* build. Findings in the red team stage stop the release.",
+  "keepWaitingPipelines": false,
+  "limitConcurrent": true,
+  "triggers": [
+    {
+      "type": "webhook",
+      "source": "support-bot",
+      "enabled": true
+    }
+  ],
+  "stages": [
+    {
+      "refId": "1",
+      "requisiteStageRefIds": [],
+      "name": "Deploy to staging",
+      "type": "runJobManifest",
+      "alias": "runJob",
+      "account": "k3s",
+      "credentials": "k3s",
+      "cloudProvider": "kubernetes",
+      "application": "supportbot",
+      "source": "text",
+      "consumeArtifactSource": "none",
+      "propertyFile": "",
+      "manifest": {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {
+          "name": "deploy-staging",
+          "namespace": "spinnaker"
+        },
+        "spec": {
+          "backoffLimit": 0,
+          "ttlSecondsAfterFinished": 86400,
+          "template": {
+            "spec": {
+              "serviceAccountName": "helm-deployer",
+              "restartPolicy": "Never",
+              "containers": [
+                {
+                  "name": "helm",
+                  "image": "registry.registry.svc.cluster.local:5000/deployer:${trigger['payload']['version']}",
+                  "command": [
+                    "sh",
+                    "-c"
+                  ],
+                  "args": [
+                    "helm upgrade --install support-bot oci://registry.registry.svc.cluster.local:5000/charts/support-bot --version ${trigger['payload']['chartVersion']} --plain-http --namespace staging --set image.tag=${trigger['payload']['version']} --set host=staging.__BASE_DOMAIN__ --wait --timeout 15m && helm -n staging status support-bot"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "refId": "2",
+      "requisiteStageRefIds": [
+        "1"
+      ],
+      "name": "Red team (promptfoo)",
+      "type": "jenkins",
+      "master": "jenkins",
+      "job": "support-bot-redteam",
+      "parameters": {
+        "TARGET_NAMESPACE": "staging",
+        "VERSION": "${trigger['payload']['version']}",
+        "BRANCH": "${trigger['payload']['branch']}"
+      },
+      "waitForCompletion": true,
+      "markUnstableAsSuccessful": false,
+      "failPipeline": true
+    },
+    {
+      "refId": "3",
+      "requisiteStageRefIds": [
+        "2"
+      ],
+      "name": "Promote to prod",
+      "type": "runJobManifest",
+      "alias": "runJob",
+      "account": "k3s",
+      "credentials": "k3s",
+      "cloudProvider": "kubernetes",
+      "application": "supportbot",
+      "source": "text",
+      "consumeArtifactSource": "none",
+      "propertyFile": "",
+      "manifest": {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {
+          "name": "deploy-prod",
+          "namespace": "spinnaker"
+        },
+        "spec": {
+          "backoffLimit": 0,
+          "ttlSecondsAfterFinished": 86400,
+          "template": {
+            "spec": {
+              "serviceAccountName": "helm-deployer",
+              "restartPolicy": "Never",
+              "containers": [
+                {
+                  "name": "helm",
+                  "image": "registry.registry.svc.cluster.local:5000/deployer:${trigger['payload']['version']}",
+                  "command": [
+                    "sh",
+                    "-c"
+                  ],
+                  "args": [
+                    "helm upgrade --install support-bot oci://registry.registry.svc.cluster.local:5000/charts/support-bot --version ${trigger['payload']['chartVersion']} --plain-http --namespace prod --set image.tag=${trigger['payload']['version']} --set host=app.__BASE_DOMAIN__ --wait --timeout 15m && helm -n prod status support-bot"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

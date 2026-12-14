@@ -15,6 +15,7 @@ output "urls" {
     jenkins   = "http://jenkins.${local.base_domain}"
     spinnaker = "http://spinnaker.${local.base_domain}"
     app       = "http://app.${local.base_domain}"
+    staging   = "http://staging.${local.base_domain}"
     redteam   = "http://redteam.${local.base_domain}"
   }
 }

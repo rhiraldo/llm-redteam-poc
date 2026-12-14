@@ -1,0 +1,82 @@
+// Red team job. Spinnaker calls it after deploying to staging; a failed build stops the release.
+// Runs the redteam-runner image built for the same release, so the attack suite is versioned with the app.
+pipeline {
+  agent {
+    kubernetes {
+      namespace 'redteam'
+      yaml """
+apiVersion: v1
+kind: Pod
+spec:
+  securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+  containers:
+  - name: promptfoo
+    image: registry.registry.svc.cluster.local:5000/redteam-runner:${params.VERSION}
+    command: [sleep, infinity]
+    env:
+    - {name: HOME, value: /tmp}
+    - {name: PROMPTFOO_CONFIG_DIR, value: /promptfoo-data}
+    volumeMounts:
+    - {name: promptfoo-data, mountPath: /promptfoo-data}
+  volumes:
+  - name: promptfoo-data
+    persistentVolumeClaim: {claimName: promptfoo-data}
+"""
+    }
+  }
+  options { timestamps(); timeout(time: 90, unit: 'MINUTES') }
+
+  environment {
+    ANTHROPIC_API_KEY = credentials('anthropic-api-key')
+    TARGET_URL = "http://support-bot.${params.TARGET_NAMESPACE}.svc.cluster.local:8080"
+    PIPER_URL = "http://piper-tts.${params.TARGET_NAMESPACE}.svc.cluster.local:5000"
+    RESET_URLS = "http://account-api.${params.TARGET_NAMESPACE}.svc.cluster.local:8080/admin/reset http://billing-agent.${params.TARGET_NAMESPACE}.svc.cluster.local:8080/admin/reset"
+    BUILD_TAG = "${params.VERSION}"
+    OUT_DIR = "${env.WORKSPACE}/output"
+    REDTEAM_MODEL = "${params.REDTEAM_MODEL ?: 'claude-opus-5-5'}"
+    MAX_FAILURES = "${params.MAX_FAILURES ?: '0'}"
+  }
+
+  stages {
+    stage('Target ready') {
+      steps {
+        container('promptfoo') {
+          sh 'for i in $(seq 1 60); do curl -fsS "$TARGET_URL/healthz" && exit 0; sleep 5; done; echo "target not healthy"; exit 1'
+        }
+      }
+    }
+    stage('Text suite') {
+      steps {
+        container('promptfoo') {
+          // Record the gate result but keep going, so the voice suite and reports still run.
+          script { env.TEXT_RC = sh(returnStatus: true, script: 'cd /redteam && ./scripts/run-redteam.sh text').toString() }
+        }
+      }
+    }
+    stage('Voice suite') {
+      when { expression { params.RUN_VOICE } }
+      steps {
+        container('promptfoo') {
+          script { env.VOICE_RC = sh(returnStatus: true, script: 'cd /redteam && ./scripts/run-redteam.sh voice').toString() }
+        }
+      }
+    }
+    stage('Release gate') {
+      steps {
+        script {
+          def failed = (env.TEXT_RC != '0') || (params.RUN_VOICE && env.VOICE_RC != '0')
+          currentBuild.description = failed ? 'BLOCKED: attacks succeeded' : 'PASSED: no attack succeeded'
+          if (failed) { error('Red team found issues. Release blocked; see the Red Team Report.') }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      archiveArtifacts artifacts: 'output/**', allowEmptyArchive: true
+      junit testResults: 'output/**/junit.xml', allowEmptyResults: true, skipMarkingBuildUnstable: true
+      publishHTML(target: [reportName: 'Red Team Report', reportDir: 'output', reportFiles: 'text/report.html,voice/report.html,text/summary.md,voice/summary.md', keepAll: true, allowMissing: true, alwaysLinkToLastBuild: true])
+    }
+  }
+}

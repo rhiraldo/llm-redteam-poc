@@ -1,0 +1,11 @@
+# Deploy into this same k3s cluster using clouddriver's in-cluster service account.
+kubernetes:
+  enabled: true
+  accounts:
+  - name: k3s
+    serviceAccount: true
+    onlySpinnakerManaged: false
+    namespaces:
+    - spinnaker
+    - staging
+    - prod

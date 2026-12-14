@@ -1,0 +1,17 @@
+security:
+  basicform:
+    enabled: true
+spring:
+  security:
+    user:
+      name: admin
+      password: __SPINNAKER_ADMIN_PASSWORD__
+      roles: admin
+server:
+  servlet:
+    context-path: /api/v1
+  tomcat:
+    httpsServerPort: X-Forwarded-Port
+    internalProxies: .*
+    protocolHeader: X-Forwarded-Proto
+    remoteIpHeader: X-Forwarded-For

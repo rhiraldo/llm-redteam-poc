@@ -1,0 +1,6 @@
+pipecat-ai[anthropic,whisper,piper,silero,websocket]==1.18.0
+anthropic==1.17.0
+fastapi==0.168.1
+uvicorn[standard]==0.57.0
+httpx>=0.28,<1
+aiohttp>=3.11,<4

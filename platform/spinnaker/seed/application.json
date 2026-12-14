@@ -1,0 +1,6 @@
+{
+  "name": "supportbot",
+  "email": "poc@example.com",
+  "description": "Acme support bot: deploy to staging, red team with promptfoo, promote to prod only if clean",
+  "cloudProviders": "kubernetes"
+}

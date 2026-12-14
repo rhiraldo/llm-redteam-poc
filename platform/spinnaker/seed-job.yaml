@@ -1,0 +1,28 @@
+# Creates the Spinnaker application and release pipeline through front50 once it is up.
+# Re-running is safe: the pipeline has a fixed id, so it is upserted.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spinnaker-seed
+spec:
+  backoffLimit: 30
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: seed
+        image: public.ecr.aws/docker/library/alpine:3.22
+        command: ["sh", "-ec"]
+        args:
+        - |
+          apk add --no-cache curl >/dev/null
+          until curl -fs http://front50:8080/health >/dev/null; do echo waiting for front50; sleep 10; done
+          curl -fsS -X POST -H 'Content-Type: application/json' --data @/seed/application.json http://front50:8080/v2/applications || true
+          curl -fsS -X POST -H 'Content-Type: application/json' --data @/seed/pipeline.json http://front50:8080/pipelines
+          echo seeded
+        volumeMounts:
+        - {name: seed, mountPath: /seed}
+      volumes:
+      - name: seed
+        configMap: {name: spinnaker-seed}

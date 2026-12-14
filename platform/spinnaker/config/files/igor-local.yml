@@ -1,0 +1,14 @@
+locking:
+  enabled: true
+spinnaker:
+  pollingSafeguard:
+    itemUpperThreshold: 5000
+# Lets pipelines run Jenkins jobs (the red team stage) and watch their results.
+jenkins:
+  enabled: true
+  masters:
+  - name: jenkins
+    address: http://jenkins.jenkins.svc.cluster.local:8080
+    username: admin
+    password: __JENKINS_ADMIN_PASSWORD__
+    csrf: true

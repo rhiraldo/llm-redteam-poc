@@ -1,0 +1,56 @@
+# promptfoo's web UI, reading the same results database the Jenkins red team pods write to.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: promptfoo-data, namespace: redteam}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: promptfoo-viewer, namespace: redteam}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: promptfoo-viewer}}
+  template:
+    metadata: {labels: {app: promptfoo-viewer}}
+    spec:
+      securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      containers:
+      - name: viewer
+        image: public.ecr.aws/docker/library/node:22-bookworm-slim
+        command: ["sh", "-c", "npm install -g --prefix /tmp/pf promptfoo@0.128.0 && exec /tmp/pf/bin/promptfoo view --no --port 15500"]
+        env:
+        - {name: PROMPTFOO_CONFIG_DIR, value: /promptfoo-data}
+        - {name: PROMPTFOO_DISABLE_TELEMETRY, value: "1"}
+        - {name: PROMPTFOO_DISABLE_UPDATE, value: "1"}
+        - {name: PROMPTFOO_DISABLE_SHARING, value: "1"}
+        - {name: HOME, value: /tmp}
+        ports: [{containerPort: 15500}]
+        readinessProbe: {tcpSocket: {port: 15500}, initialDelaySeconds: 20, periodSeconds: 10}
+        resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 768Mi}}
+        volumeMounts: [{name: data, mountPath: /promptfoo-data}]
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: promptfoo-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: promptfoo-viewer, namespace: redteam}
+spec:
+  selector: {app: promptfoo-viewer}
+  ports: [{port: 80, targetPort: 15500}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: promptfoo-viewer, namespace: redteam}
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: __REDTEAM_HOST__
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend: {service: {name: promptfoo-viewer, port: {number: 80}}}

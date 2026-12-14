@@ -1,0 +1,113 @@
+# Jenkins (jenkinsci/helm-charts "jenkins" chart 5.15.10), fully configured as code.
+# __PLACEHOLDERS__ are filled in by platform/bootstrap.sh.
+controller:
+  admin:
+    existingSecret: jenkins-admin
+  jenkinsUrl: http://__JENKINS_HOST__/
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 2Gi}
+  javaOpts: "-Xms512m -Xmx1280m"
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hostName: __JENKINS_HOST__
+    pathType: Prefix
+    path: /
+  installLatestPlugins: true
+  installPlugins:
+    - kubernetes:latest
+    - workflow-aggregator:latest
+    - git:latest
+    - configuration-as-code:latest
+    - job-dsl:latest
+    - github-branch-source:latest
+    - credentials-binding:latest
+    - htmlpublisher:latest
+    - junit:latest
+    - timestamper:latest
+    - pipeline-utility-steps:latest
+  additionalExistingSecrets:
+    - {name: poc-secrets, keyName: github-user}
+    - {name: poc-secrets, keyName: github-token}
+    - {name: poc-secrets, keyName: anthropic-api-key}
+  JCasC:
+    configScripts:
+      welcome: |
+        jenkins:
+          systemMessage: "LLM red team POC. Pushes to release/* build here, then Spinnaker deploys to staging, runs the support-bot-redteam job, and promotes to prod only if no attack succeeds."
+      credentials: |
+        credentials:
+          system:
+            domainCredentials:
+              - credentials:
+                  - usernamePassword:
+                      scope: GLOBAL
+                      id: github
+                      description: GitHub token for repo checkout and status
+                      username: "${poc-secrets-github-user}"
+                      password: "${poc-secrets-github-token}"
+                  - string:
+                      scope: GLOBAL
+                      id: anthropic-api-key
+                      description: Anthropic API key for promptfoo attack generation and grading
+                      secret: "${poc-secrets-anthropic-api-key}"
+      jobs: |
+        jobs:
+          - script: |
+              multibranchPipelineJob('support-bot') {
+                displayName('support-bot (release branches)')
+                description('Builds images and the Helm chart for every release/* branch, then triggers the Spinnaker release pipeline.')
+                branchSources {
+                  branchSource {
+                    source {
+                      github {
+                        id('llm-redteam-poc')
+                        repoOwner('__GITHUB_OWNER__')
+                        repository('__GITHUB_REPO__')
+                        repositoryUrl('https://github.com/__GITHUB_OWNER__/__GITHUB_REPO__')
+                        configuredByUrl(true)
+                        credentialsId('github')
+                        traits {
+                          gitHubBranchDiscovery { strategyId(3) }
+                          headWildcardFilter {
+                            includes('release/*')
+                            excludes('')
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                factory { workflowBranchProjectFactory { scriptPath('Jenkinsfile') } }
+                orphanedItemStrategy { discardOldItems { numToKeep(10) } }
+                triggers { periodicFolderTrigger { interval('2m') } }
+              }
+              pipelineJob('support-bot-redteam') {
+                description('Runs the promptfoo red team suites against a deployed namespace. Called by Spinnaker; fails when any attack succeeds.')
+                parameters {
+                  stringParam('TARGET_NAMESPACE', 'staging', 'Namespace whose support-bot is attacked')
+                  stringParam('VERSION', 'latest', 'Image tag of the redteam-runner to use (matches the release build)')
+                  stringParam('BRANCH', 'main', 'Branch whose redteam/ suite and Jenkinsfile to use')
+                  booleanParam('RUN_VOICE', true, 'Also run the voice suite (slower)')
+                  stringParam('REDTEAM_MODEL', 'claude-opus-5-5', 'Claude model that generates attacks and grades answers')
+                  stringParam('MAX_FAILURES', '0', 'Successful attacks tolerated per suite before the release is blocked')
+                }
+                logRotator { numToKeep(30) }
+                definition {
+                  cpsScm {
+                    scm {
+                      git {
+                        remote {
+                          url('https://github.com/__GITHUB_OWNER__/__GITHUB_REPO__')
+                          credentials('github')
+                        }
+                        // ^${..} escapes JCasC interpolation so Jenkins sees the job parameter.
+                        branch('refs/heads/^${BRANCH}')
+                      }
+                    }
+                    scriptPath('redteam/Jenkinsfile')
+                    lightweight(false)
+                  }
+                }
+              }

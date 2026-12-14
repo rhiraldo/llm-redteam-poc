@@ -1,0 +1,42 @@
+# Spinnaker for the POC: the official spinnaker-kustomize install (vendored in ./upstream),
+# trimmed to the services this pipeline needs so it fits on one 16 GB node.
+# Dropped: fiat (RBAC), keel (managed delivery), kayenta (canary), rosco (bakery).
+# __SPINNAKER_HOST__ and __*_PASSWORD__ placeholders are filled in by platform/bootstrap.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: spinnaker
+resources:
+- upstream/base/namespace.yml
+- upstream/base/clouddriver
+- upstream/base/deck
+- upstream/base/echo
+- upstream/base/front50
+- upstream/base/gate
+- upstream/base/igor
+- upstream/base/orca
+- ingress.yaml
+- seed-job.yaml
+configMapGenerator:
+- name: spinnaker
+  files:
+  - config/spinnaker.yml
+- name: spinnaker-seed
+  files:
+  - seed/application.json
+  - seed/pipeline.json
+components:
+- upstream/components/mysql
+- upstream/components/redis
+- config
+images:
+- {name: ghcr.io/spinnaker/clouddriver, newTag: "2026.3.0"}
+- {name: ghcr.io/spinnaker/deck, newTag: "2026.3.0"}
+- {name: ghcr.io/spinnaker/echo, newTag: "2026.3.0"}
+- {name: ghcr.io/spinnaker/front50, newTag: "2026.3.0"}
+- {name: ghcr.io/spinnaker/gate, newTag: "2026.3.0"}
+- {name: ghcr.io/spinnaker/igor, newTag: "2026.3.0"}
+- {name: ghcr.io/spinnaker/orca, newTag: "2026.3.0"}
+labels:
+- includeSelectors: true
+  pairs:
+    app.kubernetes.io/part-of: spinnaker

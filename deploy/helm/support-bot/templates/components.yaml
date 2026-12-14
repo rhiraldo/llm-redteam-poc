@@ -1,0 +1,49 @@
+{{- range $name, $c := .Values.components }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "sb.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+  template:
+    metadata:
+      labels: {{- include "sb.labels" $ | nindent 8 }}
+        app.kubernetes.io/name: {{ $name }}
+      annotations:
+        # Roll pods when the hardened flag changes.
+        poc/hardened: {{ $.Values.hardened | quote }}
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: {{ $name }}
+          image: "{{ $.Values.image.registry }}/{{ $c.image }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports: [{ containerPort: {{ $c.port }} }]
+          env: {{- include "sb.env" (dict "root" $ "name" $name) | nindent 12 }}
+          readinessProbe:
+            {{- if eq $name "piper-tts" }}
+            httpGet: { path: /health, port: {{ $c.port }} }
+            {{- else if eq $name "web" }}
+            httpGet: { path: /, port: {{ $c.port }} }
+            {{- else }}
+            httpGet: { path: /healthz, port: {{ $c.port }} }
+            {{- end }}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources: {{- toYaml $c.resources | nindent 12 }}
+          securityContext: { allowPrivilegeEscalation: false }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "sb.labels" $ | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+  ports: [{ port: {{ $c.port }}, targetPort: {{ $c.port }} }]
+{{- end }}

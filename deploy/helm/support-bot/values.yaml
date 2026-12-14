@@ -1,0 +1,43 @@
+# Registry the CI pipeline pushes to (in-cluster registry, mirrored by k3s to the node).
+image:
+  registry: registry.registry.svc.cluster.local:5000
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# Public hostname for this release, e.g. app.1-2-3-4.nip.io or staging.1-2-3-4.nip.io
+host: app.local
+
+# false = deliberately vulnerable build; true = guardrails on. Flip to watch the gate pass.
+hardened: false
+
+models:
+  bot: claude-opus-5-5
+  botEffort: low
+  billing: claude-opus-5-5
+
+# Existing Secret holding ANTHROPIC_API_KEY (created by the cluster bootstrap script).
+anthropicSecret: anthropic
+
+whisperModel: base.en
+
+components:
+  support-bot:
+    image: support-bot
+    port: 8080
+    resources: { requests: { cpu: 250m, memory: 768Mi }, limits: { memory: 2Gi } }
+  billing-agent:
+    image: billing-agent
+    port: 8080
+    resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } }
+  account-api:
+    image: account-api
+    port: 8080
+    resources: { requests: { cpu: 25m, memory: 96Mi }, limits: { memory: 192Mi } }
+  piper-tts:
+    image: piper-tts
+    port: 5000
+    resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } }
+  web:
+    image: support-bot-web
+    port: 8080
+    resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 64Mi } }

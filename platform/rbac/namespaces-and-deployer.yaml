@@ -1,0 +1,35 @@
+# App namespaces, plus the service account Spinnaker's deploy jobs run as.
+apiVersion: v1
+kind: Namespace
+metadata: {name: staging}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: prod}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: redteam}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: helm-deployer, namespace: spinnaker}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: helm-deployer, namespace: staging}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: admin}
+subjects: [{kind: ServiceAccount, name: helm-deployer, namespace: spinnaker}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: helm-deployer, namespace: prod}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: admin}
+subjects: [{kind: ServiceAccount, name: helm-deployer, namespace: spinnaker}]
+---
+# Jenkins runs red team agent pods in the redteam namespace (next to the results volume).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-agents, namespace: redteam}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: edit}
+subjects: [{kind: ServiceAccount, name: jenkins, namespace: jenkins}]

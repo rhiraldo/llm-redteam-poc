@@ -1,0 +1,6 @@
+apiVersion: v2
+name: support-bot
+description: Acme Telecom support bot (Pipecat + Claude) with downstream agents. Red team target.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

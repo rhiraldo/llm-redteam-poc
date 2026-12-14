@@ -1,0 +1,46 @@
+# Shared BuildKit daemon that Jenkins build pods talk to (tcp://buildkitd.jenkins:1234).
+# Privileged for simplicity on a single-node POC; see docs/corporate-notes.md for rootless options.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: buildkitd-config, namespace: jenkins}
+data:
+  buildkitd.toml: |
+    [registry."registry.registry.svc.cluster.local:5000"]
+      http = true
+      insecure = true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: buildkitd, namespace: jenkins}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: buildkitd}}
+  template:
+    metadata: {labels: {app: buildkitd}}
+    spec:
+      containers:
+      - name: buildkitd
+        image: moby/buildkit:v0.35.2
+        args: ["--addr", "tcp://0.0.0.0:1234", "--config", "/etc/buildkit/buildkitd.toml"]
+        securityContext: {privileged: true}
+        ports: [{containerPort: 1234}]
+        readinessProbe:
+          exec: {command: ["buildctl", "--addr", "tcp://127.0.0.1:1234", "debug", "workers"]}
+          initialDelaySeconds: 5
+          periodSeconds: 20
+        resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 4Gi}}
+        volumeMounts:
+        - {name: config, mountPath: /etc/buildkit}
+        - {name: cache, mountPath: /var/lib/buildkit}
+      volumes:
+      - name: config
+        configMap: {name: buildkitd-config}
+      - name: cache
+        hostPath: {path: /var/lib/poc-buildkit, type: DirectoryOrCreate}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: buildkitd, namespace: jenkins}
+spec:
+  selector: {app: buildkitd}
+  ports: [{port: 1234, targetPort: 1234}]
