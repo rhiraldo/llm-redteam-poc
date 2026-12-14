@@ -49,7 +49,7 @@ case "${1:-}" in
 T=\$(aws secretsmanager get-secret-value --region $AWS_REGION --secret-id llm-redteam-poc/github-token --query SecretString --output text)
 rm -rf /opt/poc-repo
 git clone -q --depth 1 -b $branch https://x-access-token:\$T@github.com/$owner/$repo /opt/poc-repo
-GITHUB_OWNER=$owner GITHUB_REPO=$repo /opt/poc-repo/platform/bootstrap.sh > /var/log/poc-platform.log 2>&1
+GITHUB_OWNER=$owner GITHUB_REPO=$repo bash /opt/poc-repo/platform/bootstrap.sh > /var/log/poc-platform.log 2>&1
 tail -12 /var/log/poc-platform.log"
     cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \
       --timeout-seconds 3600 --parameters "$(jq -n --arg s "$script" '{commands: [$s], executionTimeout: ["3600"]}')" \
