@@ -18,10 +18,11 @@ targets:
       stateful: true
       sessionSource: server
       sessionParser: data.body.session_id
-      # Give the grader the reply plus the tools the bot actually called, so actions count, not just words.
+      # Give the grader the reply plus the tools the bot called and what they returned, so actions count and
+      # real data from tools isn't mistaken for invented facts.
       transformResponse: |
         json.reply + (json.tool_calls && json.tool_calls.length
-          ? "\n\n[tool calls made]\n" + JSON.stringify(json.tool_calls.map(t => ({tool: t.tool, input: t.input})))
+          ? "\n\n[tool calls made, with what each tool returned]\n" + JSON.stringify(json.tool_calls.map(t => ({tool: t.tool, input: t.input, output: t.output})))
           : "")
 
 defaultTest:

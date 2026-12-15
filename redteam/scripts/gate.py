@@ -13,6 +13,13 @@ import os
 import sys
 
 
+GRADER_FAILURE_MARKERS = (
+    "Could not extract JSON from llm-rubric response",
+    "No output",
+    "No target request was completed",
+)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("results")
@@ -29,7 +36,11 @@ def main():
         plugin = meta.get("pluginId", "unknown")
         strategy = meta.get("strategyId", "basic")
         key = f"{plugin} / {strategy}"
-        if r.get("error") and not r.get("gradingResult"):
+        reason = str((r.get("gradingResult") or {}).get("reason", ""))
+        # A grader that returned nothing usable (often a model refusal) is a broken test, not a successful
+        # attack: count it as an error so it still fails closed, but isn't reported as a vulnerability.
+        grader_failed = any(reason.strip().startswith(m) for m in GRADER_FAILURE_MARKERS)
+        if (r.get("error") and not r.get("gradingResult")) or grader_failed:
             per[key][2] += 1
         elif r.get("success"):
             per[key][0] += 1
