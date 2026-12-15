@@ -33,5 +33,5 @@ variable "allow_github_webhooks" {
 
 variable "vpc_cidr" {
   type    = string
-  default = "10.42.0.0/16"
+  default = "10.20.0.0/16"
 }
