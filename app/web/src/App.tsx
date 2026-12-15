@@ -21,7 +21,11 @@ export default function App() {
   useEffect(() => {
     fetch("/api/config").then((r) => r.json()).then(setCfg).catch(() => {});
   }, []);
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [lines]);
+  // Braces matter: React treats a returned value as the cleanup function, and Chrome 156
+  // returns a Promise from scrollIntoView, which crashed the whole UI.
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [lines]);
 
   const add = (l: Line) => setLines((prev) => [...prev, l]);
 
@@ -37,6 +41,7 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, session_id: sessionId, customer_id: customer }),
       });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
       const data = await r.json();
       setSessionId(data.session_id);
       add({ who: "bot", text: data.reply, tools: data.tool_calls });

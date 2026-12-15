@@ -4,3 +4,5 @@ fastapi==0.168.1
 uvicorn[standard]==0.57.0
 httpx>=0.28,<1
 aiohttp>=3.11,<4
+# faster-whisper 1.2.1 passes metadata_errors to av.open, which PyAV 19 removed.
+av==18.1.1

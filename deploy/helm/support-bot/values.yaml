@@ -36,7 +36,7 @@ components:
   piper-tts:
     image: piper-tts
     port: 5000
-    resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } }
+    resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }  # 512Mi OOMs under parallel synthesis
   web:
     image: support-bot-web
     port: 8080
