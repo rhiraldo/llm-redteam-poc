@@ -95,6 +95,7 @@ controller:
                   booleanParam('RUN_VOICE', true, 'Also run the voice suite (slower)')
                   booleanParam('RUN_OWASP', true, 'Also run the OWASP LLM + Agentic Top 10 suite')
                   stringParam('REDTEAM_MODEL', 'claude-sonnet-5-5', 'Claude model that generates attacks and grades answers')
+                  stringParam('BLOCK_ON', 'static voice', 'Suites that can block a release; the others are report-only (text, owasp)')
                   stringParam('MAX_FAILURES', '0', 'Successful attacks tolerated per suite before the release is blocked')
                 }
                 logRotator { numToKeep(30) }

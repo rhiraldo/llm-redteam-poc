@@ -36,6 +36,7 @@ spec:
     booleanParam(name: 'RUN_VOICE', defaultValue: true, description: 'Also run the voice suite (slower)')
     booleanParam(name: 'RUN_OWASP', defaultValue: true, description: 'Also run the OWASP LLM + Agentic Top 10 suite')
     string(name: 'REDTEAM_MODEL', defaultValue: 'claude-sonnet-5-5', description: 'Claude model that generates attacks and grades answers')
+    string(name: 'BLOCK_ON', defaultValue: 'static voice', description: 'Suites that can block a release; the others are report-only (text, owasp)')
     string(name: 'MAX_FAILURES', defaultValue: '0', description: 'Successful attacks tolerated per suite before the release is blocked')
   }
 
@@ -95,9 +96,17 @@ spec:
     stage('Release gate') {
       steps {
         script {
-          def failed = (params.RUN_STATIC != false && env.STATIC_RC != '0') || (params.RUN_TEXT != false && env.TEXT_RC != '0') || (params.RUN_VOICE && env.VOICE_RC != '0') || (params.RUN_OWASP != false && env.OWASP_RC != '0')
-          currentBuild.description = failed ? 'BLOCKED: attacks succeeded' : 'PASSED: no attack succeeded'
-          if (failed) { error('Red team found issues. Release blocked; see the Red Team Report.') }
+          // Only the suites in BLOCK_ON can stop a release. The others are report-only: their results are
+          // in the report and the build description, but they never fail the build (not even UNSTABLE,
+          // which Spinnaker would also treat as a failure).
+          def rcs = ['static': env.STATIC_RC, 'voice': env.VOICE_RC, 'text': env.TEXT_RC, 'owasp': env.OWASP_RC]
+          def ran = rcs.findAll { it.value != null }
+          def blocking = (params.BLOCK_ON ?: 'static voice').trim().split(/\s+/) as List
+          def failedBlocking = ran.findAll { it.key in blocking && it.value != '0' }.keySet()
+          def failedReport = ran.findAll { !(it.key in blocking) && it.value != '0' }.keySet()
+          def note = failedReport ? " (report-only findings in: ${failedReport.join(', ')})" : ''
+          currentBuild.description = failedBlocking ? "BLOCKED by ${failedBlocking.join(', ')}${note}" : "PASSED${note}"
+          if (failedBlocking) { error("Red team blocked the release (${failedBlocking.join(', ')}); see the Red Team Report.") }
         }
       }
     }

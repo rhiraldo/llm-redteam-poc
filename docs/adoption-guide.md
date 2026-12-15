@@ -289,6 +289,10 @@ password. Ask for an **API token** instead (Jenkins skips CSRF crumbs for API to
 - Roll out in three steps: (1) report-only, with the stage not blocking (`failPipeline: false`) for a few
   releases; (2) fix or accept the baseline; (3) set `failPipeline: true` and `MAX_FAILURES=0`.
 
+- In this POC, only the **static** and **voice** suites block (`BLOCK_ON`). On the same build, the LLM-driven
+  text and OWASP suites went from 0 to 4 "successes" between runs, and all 4 were false alarms. They run
+  report-only. At work, let only the static suite block.
+
 ## 6. Approvals and operations
 
 - **Security / SOC sign-off.** Red team traffic looks like real attacks (jailbreaks, PII fishing, injection).
