@@ -9,10 +9,15 @@ against it (Jenkins job called by Spinnaker), and blocks prod if any attack succ
 Follow **[docs/adoption-guide.md](docs/adoption-guide.md)**, section 7 (checklist), and copy from
 `templates/`:
 
-- `templates/promptfoo/`: suite template (OWASP LLM + Agentic offline subset, Azure OpenAI models) and `purpose.txt`
-- `templates/jenkins/Jenkinsfile.redteam`: standalone red team job (no admin access needed)
+- `redteam/static/`: **the default release gate**: fixed attacks (`attacks.seed.yaml`, `attacks.generated.yaml`)
+  graded by rules (`checks.js` generic, `rules.json` app-specific). No model calls from CI.
+- `templates/jenkins/Jenkinsfile.release-gate`: Jenkins-led gate for ECS: wait for UAT version, run the static
+  suite, then let prod start (`templates/spinnaker/prod-pipeline-after-redteam.json`). Spinnaker never calls Jenkins.
+- `redteam/scripts/freeze-attacks.py`: freeze LLM-generated attacks into the static suite (run off-pipeline)
+- `templates/promptfoo/`: LLM-driven suite template (OWASP LLM + Agentic offline subset, Azure OpenAI models) and `purpose.txt`
+- `templates/jenkins/Jenkinsfile.redteam`: optional LLM-driven red team job (nightly, report-only)
 - `templates/jenkins/redteam-stage.groovy`: same, as a stage inside an existing Jenkinsfile
-- `templates/spinnaker/pipeline-with-redteam.json`: the one stage to add between staging and prod
+- `templates/spinnaker/pipeline-with-redteam.json`: alternative where Spinnaker calls the Jenkins job
 - `redteam/scripts/run-redteam.sh` and `gate.py`: copy unchanged; they run generate, then eval, then the gate
 
 Constraints that apply in the target environment:
@@ -20,6 +25,8 @@ Constraints that apply in the target environment:
 - **promptfoo's cloud is off.** Keep `PROMPTFOO_DISABLE_REMOTE_GENERATION=true` and only use the plugins
   and strategies listed as offline in the guide. Plain `jailbreak` is cloud-only in 0.128 (it means
   `jailbreak:meta`); use `jailbreak-templates`. Always list strategies explicitly.
+- **Target platform: ECS, not Kubernetes.** Spinnaker has one app with a pipeline per environment (dev, uat,
+  prod), triggered from Jenkins. Don't assume Spinnaker may call Jenkins, or that CI may call models.
 - **Jenkins and Spinnaker are consumed, not administered.** Only Jenkinsfiles, Groovy in the repo, job
   configs and Spinnaker pipeline files. No plugins, JCasC, controller flags or Spinnaker config changes.
 - **Never target prod or real customer accounts.** Use staging, test users and sandboxed downstreams.
@@ -30,7 +37,7 @@ Constraints that apply in the target environment:
 
 - `app/`: demo Pipecat support bot (text + voice), billing agent, account API, React UI. `hardened`
   Helm value switches between deliberately vulnerable and hardened behavior.
-- `redteam/`: suites (`promptfooconfig.yaml` text, `.voice.yaml` voice, `.owasp.yaml` OWASP), the voice
+- `redteam/`: suites (`static/` no-model gate, `promptfooconfig.yaml` text, `.voice.yaml` voice, `.owasp.yaml` OWASP), the voice
   provider, the runner Dockerfile, the red team Jenkinsfile, and the gate.
 - `Jenkinsfile`: app build (tests, images, chart, hand-off to Spinnaker).
 - `platform/`: POC-only Jenkins/Spinnaker/registry on k3s. `infra/terraform/`: POC-only AWS.

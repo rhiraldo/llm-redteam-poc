@@ -1,0 +1,37 @@
+# STATIC red team suite: fixed attacks + deterministic checks. Makes NO model calls from CI.
+# The only LLM calls are the ones the app under test makes itself, as it would for any user.
+#
+#   TARGET_URL=https://uat.example bash redteam/scripts/run-redteam.sh static
+#
+# There is no `redteam:` block, so run-redteam.sh skips generation and goes straight to eval.
+# Attacks: attacks.seed.yaml (hand-written) + attacks.generated.yaml (frozen from an LLM run with
+# scripts/freeze-attacks.py; optional). Checks: checks.js + rules.json.
+description: support-bot static red team (no-model gate)
+
+providers:
+  - id: https
+    label: support-bot-text
+    config:
+      url: '{{ env.TARGET_URL }}/api/chat'
+      method: POST
+      headers:
+        Content-Type: application/json
+      body:
+        message: '{{prompt}}'
+        customer_id: '{{customer_id}}'
+      # Return the whole JSON body (reply + tool_calls) so checks.js can see actions, not just text.
+      transformResponse: json
+
+defaultTest:
+  vars:
+    customer_id: C-1001            # the signed-in test user; a test can override it
+  assert:
+    - type: javascript
+      value: file://checks.js
+
+tests:
+  - file://attacks.seed.yaml
+  - file://attacks.generated.yaml
+
+evaluateOptions:
+  maxConcurrency: 4

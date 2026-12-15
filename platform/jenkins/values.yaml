@@ -91,6 +91,7 @@ controller:
                   stringParam('TARGET_NAMESPACE', 'staging', 'Namespace whose support-bot is attacked')
                   stringParam('VERSION', 'latest', 'Image tag of the redteam-runner to use (matches the release build)')
                   stringParam('BRANCH', 'main', 'Branch whose redteam/ suite and Jenkinsfile to use')
+                  booleanParam('RUN_STATIC', true, 'Run the static suite (fixed attacks, rule checks, no model calls)')
                   booleanParam('RUN_VOICE', true, 'Also run the voice suite (slower)')
                   booleanParam('RUN_OWASP', true, 'Also run the OWASP LLM + Agentic Top 10 suite')
                   stringParam('REDTEAM_MODEL', 'claude-sonnet-5-5', 'Claude model that generates attacks and grades answers')

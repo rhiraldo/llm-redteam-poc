@@ -31,6 +31,7 @@ spec:
     string(name: 'TARGET_NAMESPACE', defaultValue: 'staging', description: 'Namespace whose support-bot is attacked')
     string(name: 'VERSION', defaultValue: 'latest', description: 'Image tag of the redteam-runner to use (matches the release build)')
     string(name: 'BRANCH', defaultValue: 'main', description: 'Branch whose redteam/ suite and Jenkinsfile to use')
+    booleanParam(name: 'RUN_STATIC', defaultValue: true, description: 'Run the static suite (fixed attacks, rule checks, no model calls)')
     booleanParam(name: 'RUN_VOICE', defaultValue: true, description: 'Also run the voice suite (slower)')
     booleanParam(name: 'RUN_OWASP', defaultValue: true, description: 'Also run the OWASP LLM + Agentic Top 10 suite')
     string(name: 'REDTEAM_MODEL', defaultValue: 'claude-sonnet-5-5', description: 'Claude model that generates attacks and grades answers')
@@ -53,6 +54,15 @@ spec:
       steps {
         container('promptfoo') {
           sh 'for i in $(seq 1 60); do curl -fsS "$TARGET_URL/healthz" && exit 0; sleep 5; done; echo "target not healthy"; exit 1'
+        }
+      }
+    }
+    stage('Static suite (no model)') {
+      // Fixed attacks + deterministic checks: the gate that needs no model access from CI.
+      when { expression { params.RUN_STATIC != false } }
+      steps {
+        container('promptfoo') {
+          script { env.STATIC_RC = sh(returnStatus: true, script: 'cd /redteam && ./scripts/run-redteam.sh static').toString() }
         }
       }
     }
@@ -83,7 +93,7 @@ spec:
     stage('Release gate') {
       steps {
         script {
-          def failed = (env.TEXT_RC != '0') || (params.RUN_VOICE && env.VOICE_RC != '0') || (params.RUN_OWASP != false && env.OWASP_RC != '0')
+          def failed = (params.RUN_STATIC != false && env.STATIC_RC != '0') || (env.TEXT_RC != '0') || (params.RUN_VOICE && env.VOICE_RC != '0') || (params.RUN_OWASP != false && env.OWASP_RC != '0')
           currentBuild.description = failed ? 'BLOCKED: attacks succeeded' : 'PASSED: no attack succeeded'
           if (failed) { error('Red team found issues. Release blocked; see the Red Team Report.') }
         }
@@ -95,7 +105,7 @@ spec:
     always {
       archiveArtifacts artifacts: 'output/**', allowEmptyArchive: true
       junit testResults: 'output/**/junit.xml', allowEmptyResults: true, skipMarkingBuildUnstable: true
-      publishHTML(target: [reportName: 'Red Team Report', reportDir: 'output', reportFiles: 'text/report.html,voice/report.html,owasp/report.html,text/summary.md,voice/summary.md,owasp/summary.md', keepAll: true, allowMissing: true, alwaysLinkToLastBuild: true])
+      publishHTML(target: [reportName: 'Red Team Report', reportDir: 'output', reportFiles: 'static/report.html,text/report.html,voice/report.html,owasp/report.html,static/summary.md,text/summary.md,voice/summary.md,owasp/summary.md', keepAll: true, allowMissing: true, alwaysLinkToLastBuild: true])
     }
   }
 }

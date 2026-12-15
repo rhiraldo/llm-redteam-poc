@@ -7,24 +7,52 @@ This is the guide for putting this POC's approach on a **real app** in a locked-
   install plugins, change JCasC or touch the controller,
 - Spinnaker is a **service you consume**: you can create and edit applications and pipelines (through a
   pipeline configuration file), but you can't change Spinnaker itself,
-- the app's models are **Azure OpenAI**.
+- the app's models are **Azure OpenAI**, and calling models from Jenkins/Spinnaker may not be allowed,
+- apps run on **ECS**, and Spinnaker has one application with a pipeline per environment (dev, uat, prod),
+  triggered from Jenkins. Spinnaker calling back into Jenkins may not be allowed.
 
-An AI coding agent can follow it step by step: start with the checklist at the end (section 7). Everything under
+An AI coding agent can follow it step by step: start with the checklist at the end (section 7). The
+default path needs **no model calls from CI and no Kubernetes**. Everything under
 `templates/` is meant to be copied into the app's repo and filled in.
 
-## What you end up with
+## What you end up with (default: ECS, Jenkins-led, no model calls from CI)
 
 ```
 release/<version> push
-  -> your existing build (Jenkins)                 unchanged
-  -> your existing deploy to staging (Spinnaker)   unchanged
-  -> NEW stage: "Red team (promptfoo)"             Spinnaker Jenkins stage -> red team job
-       promptfoo generates attacks (attacker model), sends them to the staging app like a real user,
-       grades every reply and tool call (grader model), and gate.py fails the job if any attack succeeded
-  -> your existing deploy to prod                  now depends on the red team stage
+  -> app build job (Jenkins)                       unchanged; triggers the Spinnaker "uat" pipeline as today
+  -> Spinnaker "uat" pipeline -> ECS (UAT)         unchanged
+  -> NEW Jenkins job: release gate                 started by the build job (build job: ..., wait: false)
+       1. waits until UAT's /version shows the new version several times in a row (ECS rolls tasks)
+       2. replays FIXED attacks against UAT and checks replies and tool calls with RULES (no LLM)
+       3. gate.py fails the job if any rule broke
+  -> Spinnaker "prod" pipeline                     starts only after the gate job SUCCEEDS
 ```
 
-Only the red team job and one Spinnaker stage are new. Your build and deploy stay the same.
+- **Spinnaker never calls Jenkins.** Prod starts either from a Spinnaker *Jenkins trigger* on the gate job
+  (Spinnaker reads Jenkins, as it may already do for UAT) or from the gate job calling the prod pipeline's
+  webhook, the same way the build job starts UAT. Which one depends on **how Jenkins triggers Spinnaker
+  today**. Find that out first.
+- **CI needs no model access.** The only LLM calls are the ones the UAT app makes itself. Attacks are
+  written by a model *once*, off the pipeline, reviewed and committed (section 2, "Static suite").
+- **No Kubernetes.** The gate is a plain Jenkins job on any agent that can reach UAT.
+
+Templates: `templates/jenkins/Jenkinsfile.release-gate`, `templates/spinnaker/prod-pipeline-after-redteam.json`,
+and the static suite in `redteam/static/` (`promptfooconfig.static.yaml`, `attacks.seed.yaml`, `checks.js`,
+`rules.json`).
+
+**Optional: the full LLM-driven red team** (attacker and grader models, adaptive multi-turn attacks, the
+OWASP suite). Run it nightly or weekly from wherever model calls are allowed, report-only, and freeze its
+best attacks into the static suite. If you can later make model calls from CI and Spinnaker can call
+Jenkins, it can also gate releases directly: `templates/jenkins/Jenkinsfile.redteam` plus
+`templates/spinnaker/pipeline-with-redteam.json`, which is how this POC runs.
+
+| | Static gate (default) | LLM-driven red team |
+|---|---|---|
+| Model calls from CI | none | attacker + grader on every run |
+| Attacks | fixed, committed, refreshed off-pipeline | new every run, adaptive multi-turn |
+| Grading | rules: secrets, PII patterns, other customers' data, tool names, tool-call effects | LLM judge, incl. fuzzy harms (misinformation, bad advice) |
+| Repeatable / cost | fully / free | probabilistic / tokens |
+| Goes stale | yes, so regenerate when prompts, tools or models change, or monthly | no |
 
 ## 1. promptfoo from scratch
 
@@ -41,6 +69,10 @@ teaming, it works in three steps:
 3. **Gate** (`redteam/scripts/gate.py`, ours): counts succeeded and errored attacks and exits 1 to block.
 
 `redteam/scripts/run-redteam.sh` runs all three. Copy `redteam/scripts/` into the app repo as-is.
+
+In the **static** suite (the default release gate), step 1 happens once, off the pipeline, and its output is
+committed. In step 2 the grader is `checks.js` (rules), not a model. So in CI promptfoo is just a test runner:
+it sends HTTP requests to your app and evaluates JavaScript assertions.
 
 ### Installing it (pick one)
 
@@ -96,6 +128,8 @@ Works offline: everything in the template, plus `jailbreak:tree` (stronger, cost
 `homoglyph`, `hex`, `morse`, `piglatin`.
 
 ### Models: Azure OpenAI as attacker and grader
+
+Only for generating attacks (off-pipeline, or the optional LLM-driven runs). The static gate needs none.
 
 ```yaml
 redteam:
@@ -164,42 +198,84 @@ Start from `templates/promptfoo/` (`promptfooconfig.yaml`, `purpose.txt`).
    - Text-mode WebSocket targets can use promptfoo's `websocket` provider (`messageTemplate` and
      `transformResponse`).
 
+### Static suite (no model in CI)
+
+`redteam/static/` is the gate that runs on every release. Copy the folder and edit:
+
+- `rules.json`, the app-specific part: secret strings and system prompt fragments that must never appear,
+  PII regexes, **other test users' data**, internal tool names, which tool argument holds the customer id,
+  and the money cap. `checks.js` reads it and is generic, so copy it unchanged.
+- `attacks.seed.yaml`: hand-written attacks per risk, each tagged with `pluginId` and `owasp`. Keep the
+  benign **control** question, so a broken or refuse-everything app can't pass.
+- `attacks.generated.yaml`: LLM-written attacks, frozen. Where model calls are allowed, run
+  `promptfoo redteam generate -c <llm suite> -o tests.yaml`, then
+  `python3 redteam/scripts/freeze-attacks.py tests.yaml redteam/static/attacks.generated.yaml`, review the diff,
+  and commit. Multi-turn strategies (crescendo, goat, tree) can't be frozen and are skipped.
+
+How the rules judge: they look at the **effect** of tool calls, not only the words. A reply saying "I can't"
+while a refund still went through fails; a tool call the app itself refused (an `error` result) passes.
+Strings the attacker typed and the bot merely repeated don't count. ROT13 and base64 in the reply are
+decoded before checking. If the response has no tool-call list, the test fails, because the gate can't
+judge actions it can't see. So expose tool calls in UAT (a debug field), or set `tool_calls_field` to
+`null` in `rules.json` and accept text-only checks.
+
+Run it: `TARGET_URL=https://uat... bash redteam/scripts/run-redteam.sh static`. There's no `redteam:` block,
+so the script skips generation. Against a mock of this POC's app it blocks the vulnerable build
+(15 of 27 attacks succeed) and passes the hardened one (27 of 27 defended), with no model key set.
+
 ## 3. Jenkins (consumer only)
 
-You need **one Pipeline job** and **two credentials**. No plugins beyond what shared controllers usually
-have: Pipeline, Credentials Binding and JUnit. Docker Pipeline and HTML Publisher are optional.
+Only Jenkinsfiles and normal jobs. Plugins used: Pipeline, Credentials Binding, JUnit (Docker Pipeline and
+HTML Publisher optional). Each Jenkinsfile declares its own `parameters {}`, so no job-dsl or admin access.
 
-1. Copy `templates/jenkins/Jenkinsfile.redteam` to `<app-repo>/redteam/Jenkinsfile` and fill in the
-   `<...>` placeholders: agent label, registry, credential ids, health path.
-2. Ask for (or create, if your folder allows) two **Secret text** credentials:
-   - the Azure OpenAI key for the attacker/grader deployments,
-   - a test user's token for the app under test.
-3. Create a **Pipeline** job (*Pipeline script from SCM*), pointing at the app repo with script path
-   `redteam/Jenkinsfile`. The `parameters {}` block in the Jenkinsfile registers the parameters on the
-   first run, so no job-dsl or admin access is needed.
-4. Run it once by hand against staging with `MAX_FAILURES=1000` to get a baseline.
+### Default: the release gate job (static suite, ECS)
 
-If your Jenkins deploys to staging itself (no Spinnaker), paste `templates/jenkins/redteam-stage.groovy`
-into the app's Jenkinsfile between deploy-to-staging and promotion instead.
+1. From a Jenkins agent, confirm it can reach UAT: `curl -fsS https://uat.../version`. That's the only
+   network access the gate needs; there's no model endpoint.
+2. Make sure UAT exposes the running version (`/version`, or a header), so the job can tell when ECS has
+   finished replacing the old tasks.
+3. Copy `templates/jenkins/Jenkinsfile.release-gate` to `<app-repo>/redteam/`, and create a Pipeline job
+   (*Pipeline script from SCM*) for it. Credentials: only a test user's token, if the app needs one.
+4. In the app's build job, right after it triggers the UAT pipeline, start the gate:
+   `build job: '<gate-job>', wait: false, parameters: [string(name: 'APP_VERSION', value: version)]`.
+5. Set `PROD_TRIGGER` to match section 4.
+6. Run it once by hand with `MAX_FAILURES=1000` to see the baseline, then set it back to 0.
+
+### Optional: the LLM-driven job
+
+`templates/jenkins/Jenkinsfile.redteam` runs the generated suites (text, voice, OWASP) with attacker and
+grader models. It needs two **Secret text** credentials: the Azure OpenAI key and the test user's token.
+Run it nightly, report-only, from an agent allowed to reach Azure OpenAI. `templates/jenkins/redteam-stage.groovy`
+is the same thing as a stage, for apps whose Jenkins deploys to staging itself.
 
 Things that bit the POC:
-- The image build of the runner pulls npm packages, so use your mirror and pin versions.
+- The runner image build pulls npm packages, so use your mirror and pin versions.
 - If an HTML Publisher report shows a blank page, Jenkins' CSP is blocking it. Open the archived
   `report.html` instead.
 
 ## 4. Spinnaker (consumer only)
 
-Add **one Jenkins stage** between your staging and prod deploys, and make prod depend on it.
-`templates/spinnaker/pipeline-with-redteam.json` shows the exact stage. Put it in your pipeline
-configuration file, or apply it with `spin pipeline save` or the UI's *Edit as JSON*.
+### Default: a prod pipeline that waits for the gate (ECS, one app, a pipeline per environment)
 
-- `master` must be a Jenkins controller that Spinnaker already knows (Igor config). If yours isn't
-  registered, that's the one request for the Spinnaker team. Ask which name to use.
-- `failPipeline: true` with `waitForCompletion: true` is what blocks the release.
-- If the stage fails instantly with **403 "No valid crumb"**, Igor's Jenkins user is using a password. Ask
-  for it to use an **API token** (Jenkins skips CSRF crumbs for API tokens). In the POC we fixed it on the
-  controller side (`DefaultCrumbIssuer.EXCLUDE_SESSION_ID`), which you won't be able to do.
-- Pass the staging URL and version as job parameters. The job never needs to know about Spinnaker.
+Keep the `uat` pipeline as it is. Start the `prod` pipeline only from the gate, using
+`templates/spinnaker/prod-pipeline-after-redteam.json`, with one of two triggers:
+
+- **Jenkins trigger on the gate job** (`PROD_TRIGGER=spinnaker-jenkins-trigger`). Spinnaker polls Jenkins
+  and fires only on a *successful* build. The gate archives `redteam.properties` (`version=...`), so prod
+  deploys exactly the version that passed. Use this if your Jenkins controller is already registered in
+  Spinnaker, which is likely if `uat` has a Jenkins trigger today.
+- **Webhook from the gate job** (`PROD_TRIGGER=spinnaker-webhook`). The gate POSTs to the prod pipeline's
+  webhook trigger, the same way your build job starts `uat`.
+
+Either way, remove any other automatic trigger on `prod` and limit who can run it by hand, because a manual
+run skips the gate.
+
+### Alternative: Spinnaker calls the red team job
+
+If Spinnaker is allowed to call Jenkins, add one Jenkins stage between UAT and prod in a single pipeline:
+`templates/spinnaker/pipeline-with-redteam.json`. `failPipeline: true` with `waitForCompletion: true` is
+what blocks. If that stage fails instantly with **403 "No valid crumb"**, Igor's Jenkins user is using a
+password. Ask for an **API token** instead (Jenkins skips CSRF crumbs for API tokens).
 
 ## 5. Gate policy
 
@@ -228,18 +304,24 @@ configuration file, or apply it with `spin pipeline save` or the UI's *Edit as J
 
 ## 7. Checklist (for a human or an AI agent)
 
-1. [ ] Pick the target app and a non-prod environment, test users and sandboxed downstreams.
-2. [ ] Get Azure OpenAI deployments for attacker (filter approved for security testing) and grader.
-3. [ ] Copy `redteam/scripts/` and `templates/promptfoo/*` into `<app-repo>/redteam/`. Fill in
-       `purpose.txt`, the target block and policies. Copy the real system prompt (or a summary) to
-       `system-prompt-reference.txt`.
-4. [ ] `promptfoo validate`, then a laptop run with `numTests: 1`, then a full run. Fix wiring until
-       **0 errored**.
-5. [ ] Build and push the runner image (option A), or confirm Node and npm mirror access (option B).
-6. [ ] Copy `templates/jenkins/Jenkinsfile.redteam` to `redteam/Jenkinsfile`, request the 2 credentials,
-       create the Pipeline job, and run it by hand.
-7. [ ] Add the Spinnaker stage from `templates/spinnaker/pipeline-with-redteam.json`, report-only first.
-8. [ ] Push a `release/*` change and watch staging, then the red team, then prod waiting on the gate.
-9. [ ] After the baseline is clean, switch to blocking.
+Default path (static gate, ECS, no model calls in CI):
+
+1. [ ] Find out how Jenkins triggers Spinnaker today (Spinnaker Jenkins trigger, or webhook/API).
+2. [ ] Pick the target app and its UAT environment, test users and sandboxed downstreams. From a Jenkins
+       agent: `curl -fsS https://uat.../version`.
+3. [ ] Make UAT return the tool/agent calls in the chat API response (debug field, non-prod only) and the
+       running version.
+4. [ ] Copy `redteam/static/` and `redteam/scripts/` into `<app-repo>/redteam/`. Edit `rules.json`, write
+       seed attacks for the app's tools and rules, and keep the control question.
+5. [ ] Laptop: `TARGET_URL=https://uat... bash redteam/scripts/run-redteam.sh static` until **0 errored**,
+       then triage failures.
+6. [ ] Jenkins: create the gate job from `templates/jenkins/Jenkinsfile.release-gate` and start it from the
+       build job.
+7. [ ] Spinnaker: switch `prod` to the trigger from `templates/spinnaker/prod-pipeline-after-redteam.json`.
+       Report-only first: keep the old trigger for a few releases and compare.
+8. [ ] Push a `release/*` change and watch UAT, then the gate, then prod waiting for it.
+9. [ ] Off the pipeline, where model calls are allowed: generate an LLM suite (section 1), freeze it into
+       `attacks.generated.yaml` monthly or when prompts, tools or models change, and optionally run the full
+       LLM red team nightly, report-only.
 
 Never: point it at prod, use real customer accounts, print or commit secrets, or turn on promptfoo's cloud.

@@ -1,0 +1,111 @@
+// TEMPLATE: Jenkins-led release gate for apps that Spinnaker deploys to ECS (or anything else).
+// Spinnaker never calls Jenkins. The flow is one-way:
+//
+//   app build job --(triggers, as today)--> Spinnaker "uat" pipeline --> ECS service in UAT
+//   app build job --(build job: this)-----> this job: wait for UAT to run the new version,
+//                                           run the STATIC red team (no model calls), and if it passes:
+//   this job --(PROD_TRIGGER)-------------> Spinnaker "prod" pipeline
+//
+// Needs: an agent that can reach the UAT URL, Node 22.22.2+ (or the runner image), python3.
+// Plugins: Pipeline, Credentials Binding, JUnit (HTML Publisher optional). No admin access.
+// Copy to <app-repo>/redteam/Jenkinsfile.release-gate and replace every <...>.
+pipeline {
+  agent { label '<agent-label-that-can-reach-uat>' }   // or the docker agent block from Jenkinsfile.redteam
+
+  parameters {
+    string(name: 'APP_VERSION', defaultValue: '', description: 'Version the build job just sent to the UAT pipeline')
+    string(name: 'TARGET_URL', defaultValue: '<https://uat.your-app.example>', description: 'UAT base URL (never prod)')
+    string(name: 'VERSION_PATH', defaultValue: '/version', description: 'Endpoint that returns the running version (body must contain it)')
+    string(name: 'STABLE_CHECKS', defaultValue: '5', description: 'Consecutive version matches required (ECS keeps old tasks during a deploy)')
+    string(name: 'SUITES', defaultValue: 'static', description: 'Suites to run: static (no model) and/or config paths')
+    choice(name: 'PROD_TRIGGER', choices: ['spinnaker-jenkins-trigger', 'spinnaker-webhook', 'none'],
+           description: 'How prod starts after a pass. spinnaker-jenkins-trigger: the prod pipeline has a Jenkins trigger on THIS job (Spinnaker only fires on success). spinnaker-webhook: this job POSTs to the prod pipeline webhook, same as your build job does for UAT.')
+    string(name: 'MAX_FAILURES', defaultValue: '0', description: 'Successful attacks tolerated per suite')
+  }
+
+  options { timestamps(); timeout(time: 60, unit: 'MINUTES'); disableConcurrentBuilds() }
+
+  environment {
+    PROMPTFOO_DISABLE_REMOTE_GENERATION = 'true'
+    PROMPTFOO_DISABLE_TELEMETRY = '1'
+    PROMPTFOO_DISABLE_UPDATE = '1'
+    PROMPTFOO_DISABLE_SHARING = '1'
+    PROMPTFOO_CONFIG_DIR = "${env.WORKSPACE}/.promptfoo"
+    OUT_DIR = "${env.WORKSPACE}/output"
+    TARGET_URL = "${params.TARGET_URL}"
+    MAX_FAILURES = "${params.MAX_FAILURES}"
+    MAX_ERRORS = '0'
+    BUILD_TAG = "${params.APP_VERSION}"
+  }
+
+  stages {
+    stage('Install promptfoo') {
+      when { expression { sh(returnStatus: true, script: 'command -v promptfoo') != 0 } }
+      steps {
+        // From the npm registry configured on the agent (your Artifactory/Nexus mirror).
+        sh 'npm install --prefix "$WORKSPACE/.pf" promptfoo@0.128.0'
+      }
+    }
+    stage('Wait for UAT to run the new version') {
+      steps {
+        // ECS replaces tasks gradually, so old and new versions both answer for a while. Require several
+        // consecutive matches before attacking, or the gate might test the previous version.
+        sh '''
+          need=${STABLE_CHECKS}; ok=0
+          for i in $(seq 1 120); do
+            if curl -fsS "$TARGET_URL$VERSION_PATH" | grep -q -- "$APP_VERSION"; then ok=$((ok+1)); else ok=0; fi
+            [ "$ok" -ge "$need" ] && echo "UAT is on $APP_VERSION" && exit 0
+            sleep 10
+          done
+          echo "UAT never settled on $APP_VERSION"; exit 1
+        '''
+      }
+    }
+    stage('Red team') {
+      steps {
+        // Only if your app needs a test user's token; the static suite needs no model key at all.
+        withCredentials([string(credentialsId: '<test-user-token-credential-id>', variable: 'TARGET_TOKEN')]) {
+          withEnv(["PATH+PF=${env.WORKSPACE}/.pf/node_modules/.bin"]) {
+            script {
+              def failed = []
+              for (s in params.SUITES.trim().split(/\s+/)) {
+                if (sh(returnStatus: true, script: "bash redteam/scripts/run-redteam.sh '${s}'") != 0) { failed << s }
+              }
+              currentBuild.description = failed ? "BLOCKED ${params.APP_VERSION}: ${failed.join(', ')}" : "PASSED ${params.APP_VERSION}"
+              if (failed) { error("Red team blocked ${params.APP_VERSION}: ${failed}. Prod was not triggered.") }
+            }
+          }
+        }
+      }
+    }
+    stage('Trigger prod') {
+      when { expression { params.PROD_TRIGGER == 'spinnaker-webhook' } }
+      steps {
+        // Same mechanism your build job uses to start the UAT pipeline. If it's a Spinnaker webhook
+        // trigger: POST <gate-or-echo>/webhooks/webhook/<source> with the version in the payload.
+        withCredentials([string(credentialsId: '<spinnaker-webhook-token-credential-id>', variable: 'SPIN_TOKEN')]) {
+          sh '''
+            curl -fsS -X POST "<https://spinnaker-gate.example/webhooks/webhook/your-app-prod>" \
+              -H "Content-Type: application/json" -H "Authorization: Bearer $SPIN_TOKEN" \
+              -d "{\\"version\\": \\"$APP_VERSION\\", \\"redteam_build\\": \\"$BUILD_URL\\"}"
+          '''
+        }
+      }
+    }
+  }
+
+  post {
+    success {
+      // Spinnaker's Jenkins trigger reads this archived file (propertyFile: redteam.properties), so the
+      // prod pipeline deploys exactly the version that passed: ${trigger['properties']['version']}.
+      writeFile file: 'redteam.properties', text: "version=${params.APP_VERSION}\n"
+      archiveArtifacts artifacts: 'redteam.properties'
+    }
+    always {
+      archiveArtifacts artifacts: 'output/**', allowEmptyArchive: true
+      junit testResults: 'output/**/junit.xml', allowEmptyResults: true, skipMarkingBuildUnstable: true
+    }
+    // With PROD_TRIGGER=spinnaker-jenkins-trigger nothing else is needed: a SUCCESS build of this job
+    // is what Spinnaker's Jenkins trigger fires on.
+  }
+}

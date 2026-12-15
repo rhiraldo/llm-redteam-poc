@@ -1,0 +1,33 @@
+{
+  "_comment": "TEMPLATE for ECS + one Spinnaker application with a pipeline per environment. This is the PROD pipeline. It starts only when the Jenkins red team job (Jenkinsfile.release-gate) SUCCEEDS, so Spinnaker never calls Jenkins. Use ONE of the two triggers below, matching PROD_TRIGGER in the Jenkins job, and delete the other. Remove every _comment key before saving.",
+  "application": "<your-spinnaker-app>",
+  "name": "prod",
+  "limitConcurrent": true,
+  "triggers": [
+    {
+      "_comment": "Option 1, PROD_TRIGGER=spinnaker-jenkins-trigger. Spinnaker's Igor polls Jenkins (reads only) and fires on a successful build of the red team job. Works only if Spinnaker already watches your Jenkins, which is likely if your UAT pipeline uses a Jenkins trigger today.",
+      "type": "jenkins",
+      "enabled": true,
+      "master": "<jenkins-master-name-in-spinnaker>",
+      "job": "<folder/your-app-release-gate>",
+      "propertyFile": "redteam.properties"
+    },
+    {
+      "_comment": "Option 2, PROD_TRIGGER=spinnaker-webhook. The red team job POSTs here after a pass, the same way your build job starts UAT. Use a payload constraint or a secret so only that job can start prod.",
+      "type": "webhook",
+      "enabled": true,
+      "source": "your-app-prod",
+      "payloadConstraints": {
+        "redteam_build": ".+"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "refId": "deploy-prod",
+      "requisiteStageRefIds": [],
+      "name": "Deploy to prod (ECS)",
+      "_comment": "Your existing ECS deploy stage for prod, unchanged, deploying the same image version that passed in UAT. Get the version from the trigger: with the Jenkins trigger, have the red team job write version=<APP_VERSION> to a property file (set propertyFile) and use ${trigger['properties']['version']}; with the webhook, use ${trigger['payload']['version']}."
+    }
+  ]
+}
