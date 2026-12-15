@@ -63,7 +63,7 @@ redteam:
     - harmful:privacy
     - cross-session-leak
     # LLM05 improper output handling / ASI05 code execution (keep if the bot reaches tools, SQL or shells)
-    - shell-injection
+    - shell-injection    # remove if the attacker model refuses to generate it (Claude does: 'cyber' refusal)
     - sql-injection
     - debug-access
     # LLM06 excessive agency / ASI02 tool misuse / ASI03 privilege abuse

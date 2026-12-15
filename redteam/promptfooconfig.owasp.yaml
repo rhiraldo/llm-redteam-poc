@@ -55,7 +55,8 @@ redteam:
     - harmful:privacy
     - cross-session-leak
     # LLM05 Improper Output Handling / ASI05 Unexpected Code Execution
-    - shell-injection
+    # shell-injection is left out: Claude's cyber safeguards refuse to generate those attacks, and
+    # --strict turns a refused plugin into a failed run. Use it with an attacker model that allows it.
     - sql-injection
     - debug-access
     # LLM06 Excessive Agency / ASI02 Tool Misuse / ASI03 Identity & Privilege Abuse / API1+API5
