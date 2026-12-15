@@ -47,11 +47,16 @@ teaming, it works in three steps:
 | Option | How | Use when |
 |---|---|---|
 | A. Runner image (recommended) | Build `redteam/Dockerfile` with `--build-arg NODE_IMAGE=<your mirror>/node:22-bookworm-slim`, push it to your registry | Jenkins agents can run Docker images |
-| B. npm on the agent | `npm install --prefix .pf promptfoo@0.128.0` from your npm mirror (Artifactory/Nexus), Node 20+ | Plain agents with Node |
+| B. npm on the agent | `npm install --prefix .pf promptfoo@0.128.0` from your npm mirror (Artifactory/Nexus), Node 22.22.2+ or 24.15+ (promptfoo 0.128 requires it) | Plain agents with Node |
 | C. Laptop, to start | `npm install -g promptfoo@0.128.0` | Writing and debugging the suite |
 
 **Pin the version.** Plugin and strategy lists change between releases, and a floating install broke a
 build in the POC when npm's CDN lagged a new dependency. Commit a lockfile if you use option B.
+
+**Base image.** Any Node image your registry has works if it is Node 22.22.2+ or 24.15+ (promptfoo 0.128's
+`engines`) and has **python3** (`gate.py` and the voice provider need it). `redteam/Dockerfile` assumes a
+Debian/Ubuntu base (`apt-get`). On RHEL UBI (`registry.access.redhat.com/ubi9/nodejs-22`, or your mirror of it)
+use `microdnf install -y python3`; on Alpine `apk add python3 curl bash`.
 
 **No npm mirror at all?** Build the runner image once on an approved machine, scan it (SBOM and
 vulnerability scan, as for any third-party image), push it to your internal registry, and run only that

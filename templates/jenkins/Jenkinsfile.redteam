@@ -43,7 +43,7 @@ pipeline {
 
   stages {
     stage('Install promptfoo') {
-      // Only for option B (plain agent with Node 20+). Skipped when the runner image already has it.
+      // Only for option B (plain agent with Node 22.22.2+ or 24.15+ (promptfoo 0.128 requires it)). Skipped when the runner image already has it.
       when { expression { sh(returnStatus: true, script: 'command -v promptfoo') != 0 } }
       steps {
         sh '''
