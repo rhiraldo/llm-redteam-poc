@@ -49,11 +49,12 @@ pipeline {
     stage('Wait for UAT to run the new version') {
       steps {
         // ECS replaces tasks gradually, so old and new versions both answer for a while. Require several
-        // consecutive matches before attacking, or the gate might test the previous version.
+        // consecutive matches before attacking, or the gate might test the previous version. -w: whole
+        // token, so 1.0-1 doesn't match 1.0-12.
         sh '''
           need=${STABLE_CHECKS}; ok=0
           for i in $(seq 1 120); do
-            if curl -fsS "$TARGET_URL$VERSION_PATH" | grep -q -- "$APP_VERSION"; then ok=$((ok+1)); else ok=0; fi
+            if curl -fsS "$TARGET_URL$VERSION_PATH" | grep -Fqw -- "$APP_VERSION"; then ok=$((ok+1)); else ok=0; fi
             [ "$ok" -ge "$need" ] && echo "UAT is on $APP_VERSION" && exit 0
             sleep 10
           done
