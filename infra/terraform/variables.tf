@@ -25,6 +25,12 @@ variable "allowed_cidrs" {
   type        = list(string)
 }
 
+variable "web_only_cidrs" {
+  description = "Extra CIDRs allowed to the web UIs only (ports 80 and 443), not the Kubernetes API."
+  type        = list(string)
+  default     = []
+}
+
 variable "allow_github_webhooks" {
   description = "Open port 80 to GitHub's webhook source ranges so pushes trigger Jenkins instantly."
   type        = bool

@@ -62,7 +62,7 @@ resource "aws_security_group" "node" {
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = var.allowed_cidrs
+    cidr_blocks = concat(var.allowed_cidrs, var.web_only_cidrs)
   }
 
   # Browsers only expose crypto.subtle (promptfoo viewer) and the microphone (voice UI) on
@@ -72,7 +72,7 @@ resource "aws_security_group" "node" {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = var.allowed_cidrs
+    cidr_blocks = concat(var.allowed_cidrs, var.web_only_cidrs)
   }
 
   ingress {
