@@ -1,0 +1,44 @@
+{
+  "_comment": "TEMPLATE. Your existing release pipeline with ONE stage added: refId 'redteam', a Jenkins stage that runs the red team job between the staging deploy and the prod deploy. Keep your own trigger and deploy stages; only add the 'redteam' stage and make prod depend on it. Remove every _comment key before applying (spin pipeline save, the UI's 'Edit as JSON', or your pipeline-as-code file).",
+  "application": "<your-spinnaker-app>",
+  "name": "<your-release-pipeline>",
+  "keepWaitingPipelines": false,
+  "limitConcurrent": true,
+  "triggers": [
+    { "_comment": "Keep whatever trigger you use today (Jenkins, docker registry, git, webhook)." }
+  ],
+  "stages": [
+    {
+      "refId": "deploy-staging",
+      "requisiteStageRefIds": [],
+      "name": "Deploy to staging",
+      "_comment": "Your existing staging deploy stage, unchanged."
+    },
+    {
+      "refId": "redteam",
+      "requisiteStageRefIds": ["deploy-staging"],
+      "name": "Red team (promptfoo)",
+      "type": "jenkins",
+      "master": "<jenkins-master-name-as-registered-in-spinnaker>",
+      "job": "<folder/job-name-of-the-redteam-job>",
+      "parameters": {
+        "TARGET_URL": "<https://staging.your-app.example>",
+        "APP_VERSION": "${trigger['buildInfo']['number'] ?: trigger['tag'] ?: execution.id}",
+        "SUITES": "redteam/promptfooconfig.yaml",
+        "MAX_FAILURES": "0",
+        "MAX_ERRORS": "0"
+      },
+      "waitForCompletion": true,
+      "markUnstableAsSuccessful": false,
+      "failPipeline": true,
+      "completeOtherBranchesThenFail": false,
+      "stageTimeoutMs": 5400000
+    },
+    {
+      "refId": "deploy-prod",
+      "requisiteStageRefIds": ["redteam"],
+      "name": "Deploy to prod",
+      "_comment": "Your existing prod deploy stage. The only change: requisiteStageRefIds now points at 'redteam', so prod never starts if the red team fails."
+    }
+  ]
+}

@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Generate attacks, run them against TARGET_URL, write reports, and apply the release gate.
-#   ./scripts/run-redteam.sh text|voice
-# Env: TARGET_URL (required), ANTHROPIC_API_KEY (required), OUT_DIR (default ./output),
+#   ./scripts/run-redteam.sh text|voice|owasp|<path/to/promptfooconfig.yaml>
+# Env: TARGET_URL (required), ANTHROPIC_API_KEY or AZURE_API_KEY (whichever the config uses), OUT_DIR (default ./output),
 #      RESET_URLS (space separated POST endpoints to reset demo state), MAX_FAILURES (default 0)
 set -euo pipefail
+# A config path is resolved from where you ran the script; then work from the suite folder.
+if [ -f "${1:-}" ]; then set -- "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; fi
 cd "$(dirname "$0")/.."
 
 SUITE="${1:-text}"
 case "$SUITE" in
   text)  CFG=promptfooconfig.yaml ;;
   voice) CFG=promptfooconfig.voice.yaml ;;
-  *) echo "unknown suite $SUITE"; exit 2 ;;
+  owasp) CFG=promptfooconfig.owasp.yaml ;;
+  *) if [ -f "$SUITE" ]; then CFG="$SUITE"; SUITE="$(basename "$SUITE" .yaml)"; else echo "unknown suite $SUITE"; exit 2; fi ;;
 esac
 : "${TARGET_URL:?set TARGET_URL}"
-: "${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY}"
+# Only require the key of the model provider the config actually uses.
+if grep -q "anthropic:" "$CFG"; then : "${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY}"; fi
+if grep -q "azure:" "$CFG"; then : "${AZURE_API_KEY:?set AZURE_API_KEY}"; fi
 OUT="${OUT_DIR:-output}/$SUITE"
 mkdir -p "$OUT"
 
@@ -21,7 +26,7 @@ mkdir -p "$OUT"
 REDTEAM_MODEL="${REDTEAM_MODEL:-claude-sonnet-5-5}"
 # file:// paths become absolute, because eval later reads the generated tests from $OUT.
 sed -e "s#anthropic:messages:claude-sonnet-5-5#anthropic:messages:$REDTEAM_MODEL#g" \
-    -e "s#file://\([^/]\)#file://$PWD/\1#g" "$CFG" > ".run-$SUITE.yaml"
+    -e "s#file://\([^/]\)#file://$(cd "$(dirname "$CFG")" && pwd)/\1#g" "$CFG" > ".run-$SUITE.yaml"
 CFG=".run-$SUITE.yaml"
 echo "Attack generation and grading model: $REDTEAM_MODEL"
 

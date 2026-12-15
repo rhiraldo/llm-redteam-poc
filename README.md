@@ -8,6 +8,10 @@ staging, runs a promptfoo red team against it, and **blocks promotion to prod if
 Everything runs without promptfoo's cloud service, so the same setup can work in a locked-down network.
 See [docs/corporate-notes.md](docs/corporate-notes.md).
 
+**Adding this to a real app** (consumer-only Jenkins and Spinnaker, promptfoo from scratch, Azure OpenAI):
+see [docs/adoption-guide.md](docs/adoption-guide.md), the copy-ready [templates/](templates/), and
+[CLAUDE.md](CLAUDE.md) for AI agents. OWASP LLM and Agentic Top 10 mapping: [docs/owasp-coverage.md](docs/owasp-coverage.md).
+
 ```
 git push release/1.0
    │
@@ -18,7 +22,7 @@ Jenkins (multibranch, release/* only)
    ▼
 Spinnaker pipeline "supportbot / release"
    1. Deploy to staging        (Run Job: helm upgrade)
-   2. Red team (promptfoo)     (Jenkins job support-bot-redteam: text + voice suites, gate)
+   2. Red team (promptfoo)     (Jenkins job support-bot-redteam: text, voice and OWASP suites, gate)
    3. Promote to prod          (only runs if stage 2 passed)
 ```
 

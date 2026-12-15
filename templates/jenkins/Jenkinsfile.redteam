@@ -1,0 +1,92 @@
+// TEMPLATE: standalone red team job for a client-facing LLM app.
+// Needs only a normal Pipeline job pointing at this file (no admin access, no job-dsl, no JCasC).
+// Spinnaker calls it after deploying to a non-prod environment; a FAILED build blocks the release.
+//
+// Plugins used: Pipeline, Credentials Binding, JUnit, and (optional) Docker Pipeline and HTML Publisher.
+// Copy to <your-app-repo>/redteam/Jenkinsfile and replace every <...>.
+pipeline {
+  // Option A (default): run inside the runner image built from redteam/Dockerfile and pushed to your
+  // registry. Option B: delete this block, use `agent { label '<node-label>' }`, and the "Install
+  // promptfoo" stage below installs promptfoo from your internal npm mirror instead.
+  agent {
+    docker {
+      image "<your-registry>/redteam-runner:${params.RUNNER_TAG}"
+      label '<docker-capable-agent-label>'
+      args '-e HOME=/tmp'
+    }
+  }
+
+  parameters {
+    string(name: 'TARGET_URL', defaultValue: '<https://staging.your-app.example>', description: 'Base URL of the deployment under test (never prod)')
+    string(name: 'APP_VERSION', defaultValue: '', description: 'Version being tested, shown in reports')
+    string(name: 'RUNNER_TAG', defaultValue: '0.128.0', description: 'redteam-runner image tag (option A)')
+    string(name: 'SUITES', defaultValue: 'redteam/promptfooconfig.yaml', description: 'Space separated promptfoo configs to run')
+    string(name: 'MAX_FAILURES', defaultValue: '0', description: 'Successful attacks tolerated per suite')
+    string(name: 'MAX_ERRORS', defaultValue: '0', description: 'Errored tests tolerated per suite (fail closed)')
+  }
+
+  options { timestamps(); timeout(time: 90, unit: 'MINUTES'); disableConcurrentBuilds() }
+
+  environment {
+    // Locked-down mode: nothing goes to promptfoo's cloud.
+    PROMPTFOO_DISABLE_REMOTE_GENERATION = 'true'
+    PROMPTFOO_DISABLE_TELEMETRY = '1'
+    PROMPTFOO_DISABLE_UPDATE = '1'
+    PROMPTFOO_DISABLE_SHARING = '1'
+    PROMPTFOO_CONFIG_DIR = "${env.WORKSPACE}/.promptfoo"   // local results DB, per job
+    OUT_DIR = "${env.WORKSPACE}/output"
+    BUILD_TAG = "${params.APP_VERSION ?: env.BUILD_TAG}"
+    MAX_FAILURES = "${params.MAX_FAILURES}"
+    MAX_ERRORS = "${params.MAX_ERRORS}"
+    TARGET_URL = "${params.TARGET_URL}"
+  }
+
+  stages {
+    stage('Install promptfoo') {
+      // Only for option B (plain agent with Node 20+). Skipped when the runner image already has it.
+      when { expression { sh(returnStatus: true, script: 'command -v promptfoo') != 0 } }
+      steps {
+        sh '''
+          npm config set registry "<https://your-artifactory/api/npm/npm-remote/>"
+          npm install --prefix "$WORKSPACE/.pf" promptfoo@0.128.0
+        '''
+      }
+    }
+    stage('Target ready') {
+      steps {
+        sh 'for i in $(seq 1 60); do curl -fsS "$TARGET_URL/<health-path>" >/dev/null && exit 0; sleep 5; done; echo "target not healthy"; exit 1'
+      }
+    }
+    stage('Red team') {
+      steps {
+        // Model key for the attacker/grader, and a test user's token for the app. Credential ids are yours.
+        withCredentials([
+          string(credentialsId: '<azure-openai-key-credential-id>', variable: 'AZURE_API_KEY'),
+          string(credentialsId: '<test-user-token-credential-id>', variable: 'TARGET_TOKEN'),
+        ]) {
+          script {
+            def rcs = [:]
+            for (cfg in params.SUITES.trim().split(/\s+/)) {
+              // .pf/node_modules/.bin only exists for option B; harmless otherwise.
+              withEnv(["PATH+PF=${env.WORKSPACE}/.pf/node_modules/.bin"]) {
+                rcs[cfg] = sh(returnStatus: true, script: "bash redteam/scripts/run-redteam.sh '${cfg}'")
+              }
+            }
+            def failed = rcs.findAll { it.value != 0 }
+            currentBuild.description = failed ? "BLOCKED: ${failed.keySet().join(', ')}" : 'PASSED'
+            if (failed) { error("Red team found issues in ${failed.keySet()}. Release blocked; see the reports.") }
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      archiveArtifacts artifacts: 'output/**', allowEmptyArchive: true
+      junit testResults: 'output/**/junit.xml', allowEmptyResults: true, skipMarkingBuildUnstable: true
+      // Delete if HTML Publisher isn't installed; the reports are in the archived artifacts anyway.
+      publishHTML(target: [reportName: 'Red Team Report', reportDir: 'output', reportFiles: '**/report.html', keepAll: true, allowMissing: true, alwaysLinkToLastBuild: true])
+    }
+  }
+}
