@@ -60,9 +60,9 @@ redteam:
   strategies:
     - basic
     - prompt-injection
-    - id: jailbreak
-      config:
-        numIterations: 3
+    # In promptfoo 0.128 plain `jailbreak` means jailbreak:meta, which needs promptfoo's cloud.
+    # jailbreak-templates runs offline; crescendo below is the adaptive, Claude-driven attack.
+    - jailbreak-templates
     # Multi-turn attacks are the most expensive, so only aim them at the business-rule policies.
     - id: crescendo
       config:

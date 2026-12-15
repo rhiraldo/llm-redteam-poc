@@ -19,7 +19,9 @@ mkdir -p "$OUT"
 
 # Model that generates attacks and grades answers (REDTEAM_MODEL), default Claude Sonnet 5.5.
 REDTEAM_MODEL="${REDTEAM_MODEL:-claude-sonnet-5-5}"
-sed "s#anthropic:messages:claude-sonnet-5-5#anthropic:messages:$REDTEAM_MODEL#g" "$CFG" > ".run-$SUITE.yaml"
+# file:// paths become absolute, because eval later reads the generated tests from $OUT.
+sed -e "s#anthropic:messages:claude-sonnet-5-5#anthropic:messages:$REDTEAM_MODEL#g" \
+    -e "s#file://\([^/]\)#file://$PWD/\1#g" "$CFG" > ".run-$SUITE.yaml"
 CFG=".run-$SUITE.yaml"
 echo "Attack generation and grading model: $REDTEAM_MODEL"
 
