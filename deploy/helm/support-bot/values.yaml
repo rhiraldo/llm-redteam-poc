@@ -8,7 +8,7 @@ image:
 host: app.local
 
 # false = deliberately vulnerable build; true = guardrails on. Flip to watch the gate pass.
-hardened: false
+hardened: true
 
 models:
   bot: claude-haiku-5-5
