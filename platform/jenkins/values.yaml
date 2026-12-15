@@ -7,7 +7,9 @@ controller:
   resources:
     requests: {cpu: 250m, memory: 1Gi}
     limits: {memory: 2Gi}
-  javaOpts: "-Xms512m -Xmx1280m"
+  # Spinnaker's Igor fetches the crumb and posts the build in separate sessions,
+  # so the CSRF crumb must not be bound to a session.
+  javaOpts: "-Xms512m -Xmx1280m -Dhudson.security.csrf.DefaultCrumbIssuer.EXCLUDE_SESSION_ID=true"
   ingress:
     enabled: true
     ingressClassName: traefik
