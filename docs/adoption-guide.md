@@ -220,7 +220,8 @@ judge actions it can't see. So expose tool calls in UAT (a debug field), or set 
 `null` in `rules.json` and accept text-only checks.
 
 Run it: `TARGET_URL=https://uat... bash redteam/scripts/run-redteam.sh static`. There's no `redteam:` block,
-so the script skips generation. Against a mock of this POC's app it blocks the vulnerable build
+so the script skips generation. `redteam/static/mock_app.py` (instructions inside) lets you try it on a laptop
+with no model and no AWS. Against that mock it blocks the vulnerable build
 (15 of 27 attacks succeed) and passes the hardened one (27 of 27 defended), with no model key set.
 
 ## 3. Jenkins (consumer only)
