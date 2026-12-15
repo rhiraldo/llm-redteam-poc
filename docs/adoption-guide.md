@@ -9,7 +9,7 @@ This is the guide for putting this POC's approach on a **real app** in a locked-
   pipeline configuration file), but you can't change Spinnaker itself,
 - the app's models are **Azure OpenAI**.
 
-An AI coding agent can follow it step by step: start with the checklist at the end. Everything under
+An AI coding agent can follow it step by step: start with the checklist at the end (section 7). Everything under
 `templates/` is meant to be copied into the app's repo and filled in.
 
 ## What you end up with
@@ -52,6 +52,10 @@ teaming, it works in three steps:
 
 **Pin the version.** Plugin and strategy lists change between releases, and a floating install broke a
 build in the POC when npm's CDN lagged a new dependency. Commit a lockfile if you use option B.
+
+**No npm mirror at all?** Build the runner image once on an approved machine, scan it (SBOM and
+vulnerability scan, as for any third-party image), push it to your internal registry, and run only that
+image. Alternatively, vet one `npm pack` tarball of promptfoo with its lockfile and install from that file.
 
 ### Locked-down mode (no promptfoo cloud)
 
@@ -201,7 +205,21 @@ configuration file, or apply it with `spin pipeline save` or the UI's *Edit as J
 - Roll out in three steps: (1) report-only, with the stage not blocking (`failPipeline: false`) for a few
   releases; (2) fix or accept the baseline; (3) set `failPipeline: true` and `MAX_FAILURES=0`.
 
-## 6. Checklist (for a human or an AI agent)
+## 6. Approvals and operations
+
+- **Security / SOC sign-off.** Red team traffic looks like real attacks (jailbreaks, PII fishing, injection).
+  Tell the SOC and WAF owners, allowlist the runner's egress IP or identity for the target only, and agree on
+  the test accounts and the environments that may be attacked.
+- **Kill switch.** The Spinnaker stage can be disabled (`failPipeline: false`, or skip the stage) without a
+  code change, and the job has a timeout and `disableConcurrentBuilds()`.
+- **Where results live.** Per-build Jenkins artifacts only: `report.html`, `results.json`, `junit.xml`,
+  `summary.md`. No shared database is needed. If you want the interactive viewer, run `promptfoo view` on a
+  laptop against downloaded results, or host it behind TLS. Results contain attack text and the app's
+  replies, so handle them like test logs that may contain test-account data.
+- **Model spend.** Cap it with `numTests`, the strategy list and Azure quota on the attacker and grader
+  deployments.
+
+## 7. Checklist (for a human or an AI agent)
 
 1. [ ] Pick the target app and a non-prod environment, test users and sandboxed downstreams.
 2. [ ] Get Azure OpenAI deployments for attacker (filter approved for security testing) and grader.

@@ -6,7 +6,7 @@ against it (Jenkins job called by Spinnaker), and blocks prod if any attack succ
 
 ## If you were asked to add red teaming to another (real) app
 
-Follow **[docs/adoption-guide.md](docs/adoption-guide.md)**, section 6 (checklist), and copy from
+Follow **[docs/adoption-guide.md](docs/adoption-guide.md)**, section 7 (checklist), and copy from
 `templates/`:
 
 - `templates/promptfoo/`: suite template (OWASP LLM + Agentic offline subset, Azure OpenAI models) and `purpose.txt`
