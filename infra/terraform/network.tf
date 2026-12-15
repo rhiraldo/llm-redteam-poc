@@ -65,6 +65,16 @@ resource "aws_security_group" "node" {
     cidr_blocks = var.allowed_cidrs
   }
 
+  # Browsers only expose crypto.subtle (promptfoo viewer) and the microphone (voice UI) on
+  # HTTPS, so open 443 too. Traefik serves its self-signed default cert there.
+  ingress {
+    description = "HTTPS ingress (Traefik default cert) from your IP"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = var.allowed_cidrs
+  }
+
   ingress {
     description = "Kubernetes API from your IP (kubectl/helm from your laptop)"
     from_port   = 6443
