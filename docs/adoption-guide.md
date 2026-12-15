@@ -57,6 +57,8 @@ build in the POC when npm's CDN lagged a new dependency. Commit a lockfile if yo
 `engines`) and has **python3** (`gate.py` and the voice provider need it). `redteam/Dockerfile` assumes a
 Debian/Ubuntu base (`apt-get`). On RHEL UBI (`registry.access.redhat.com/ubi9/nodejs-22`, or your mirror of it)
 use `microdnf install -y python3`; on Alpine `apk add python3 curl bash`.
+The build also needs your apt (or dnf) mirror and an `.npmrc` with `registry=<your npm mirror>`. The image runs
+as UID 1000; change the `chown`/`USER` lines if your platform enforces another UID.
 
 **No npm mirror at all?** Build the runner image once on an approved machine, scan it (SBOM and
 vulnerability scan, as for any third-party image), push it to your internal registry, and run only that
